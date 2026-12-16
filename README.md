@@ -14,6 +14,8 @@ go install github.com/ashanbrown/forbidigo@latest
 forbidigo [flags...] patterns... -- packages...
 ```
 
+Run `forbidigo --version` to print the installed version. Local development builds print `(devel)`.
+
 If no patterns are specified, the default pattern of `^(fmt\.Print.*|print|println)$` is used to eliminate debug statements.  By default,
 functions (and whole files), that are identifies as Godoc examples (https://blog.golang.org/examples) are excluded from 
 checking.

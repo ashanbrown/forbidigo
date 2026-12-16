@@ -2,9 +2,11 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"go/ast"
 	"log"
 	"os"
+	"runtime/debug"
 
 	"github.com/ashanbrown/forbidigo/v2/forbidigo"
 	"golang.org/x/tools/go/packages"
@@ -17,7 +19,17 @@ func main() {
 	includeTests := flag.Bool("tests", true, "Include tests")
 	excludeGodocExamples := flag.Bool("exclude_godoc_examples", true, "Exclude code in godoc examples")
 	analyzeTypes := flag.Bool("analyze_types", false, "Replace the literal source code based on the semantic of the code before matching against patterns")
+	showVersion := flag.Bool("version", false, "Print the version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		version := "(devel)"
+		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+			version = info.Main.Version
+		}
+		fmt.Fprintln(os.Stdout, version)
+		return
+	}
 
 	var patterns = []string(nil)
 
