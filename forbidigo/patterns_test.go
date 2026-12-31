@@ -77,9 +77,11 @@ p: ^fmt\.Println$
 			if expectedPattern == "" {
 				expectedPattern = tc.ptrn
 			}
-			assert.Equal(t, expectedPattern, ptrn.re.String(), "pattern")
-			if assert.Equal(t, tc.expectedPackage, ptrn.Package, "package") && tc.expectedPackage != "" {
-				assert.Equal(t, tc.expectedPackage, ptrn.pkgRe.String(), "package RE")
+			assert.Equal(t, expectedPattern, ptrn.Pattern.String(), "pattern")
+			if tc.expectedPackage == "" {
+				assert.Nil(t, ptrn.Package)
+			} else {
+				assert.Equal(t, tc.expectedPackage, ptrn.Package.String(), "package RE")
 			}
 			assert.Equal(t, tc.expectedComment, ptrn.Msg, "comment")
 		})
@@ -152,7 +154,7 @@ func TestUnmarshalYAML(t *testing.T) {
 			if expectedPattern == "" {
 				expectedPattern = tc.yaml
 			}
-			assert.Equal(t, expectedPattern, p.re.String(), "pattern")
+			assert.Equal(t, expectedPattern, p.Pattern.String(), "pattern")
 			assert.Equal(t, tc.expectedComment, p.Msg, "comment")
 		})
 	}

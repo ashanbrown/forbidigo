@@ -11,10 +11,20 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// pattern matches code that is not supposed to be used.
-type pattern struct {
-	re, pkgRe *regexp.Regexp
+// Pattern describes a forbidden use of an identifier. NewLinterWithPatterns
+// retains the supplied slice. Do not modify its elements or their compiled
+// regular expressions while the linter is in use.
+type Pattern struct {
+	// Pattern matches literal or type-expanded source text. It must not be nil.
+	Pattern *regexp.Regexp
+	// Package restricts matches to a full import path. Nil matches any package.
+	Package *regexp.Regexp
+	// Msg optionally explains why the use is forbidden.
+	Msg string
+}
 
+// pattern is the string representation of a Pattern.
+type pattern struct {
 	// Pattern is the regular expression string that is used for matching.
 	// It gets matched against the literal source code text or the expanded
 	// text, depending on the mode in which the analyzer runs.
@@ -33,7 +43,7 @@ type pattern struct {
 // A yamlPattern pattern in a YAML string may be represented either by a string
 // (the traditional regular expression syntax) or a struct (for more complex
 // patterns).
-type yamlPattern pattern
+type yamlPattern Pattern
 
 func (p *yamlPattern) UnmarshalYAML(value *yaml.Node) error {
 	// Try struct first. It's unlikely that a regular expression string
@@ -42,15 +52,16 @@ func (p *yamlPattern) UnmarshalYAML(value *yaml.Node) error {
 	if err := unmarshalStrict(&ptrn, value); err != nil && err != io.EOF {
 		errStr := err.Error()
 		// Didn't work, try plain string.
-		var ptrn string
-		if err := unmarshalStrict(&ptrn, value); err != nil && err != io.EOF {
+		if err := unmarshalStrict(&ptrn.Pattern, value); err != nil && err != io.EOF {
 			return fmt.Errorf("pattern is neither a regular expression string (%s) nor a Pattern struct (%s)", err.Error(), errStr)
 		}
-		p.Pattern = ptrn
-	} else {
-		*p = yamlPattern(ptrn)
 	}
-	return ((*pattern)(p)).validate()
+	compiled, err := ptrn.compile()
+	if err != nil {
+		return err
+	}
+	*p = yamlPattern(compiled)
+	return nil
 }
 
 // unmarshalStrict implements missing yaml.UnmarshalStrict in gopkg.in/yaml.v3.
@@ -71,7 +82,7 @@ var _ yaml.Unmarshaler = &yamlPattern{}
 
 // parse accepts a regular expression or, if the string starts with { or contains a line break, a
 // JSON or YAML representation of a Pattern.
-func parse(ptrn string) (*pattern, error) {
+func parse(ptrn string) (Pattern, error) {
 	pattern := &pattern{}
 
 	if strings.HasPrefix(strings.TrimSpace(ptrn), "{") ||
@@ -80,47 +91,44 @@ func parse(ptrn string) (*pattern, error) {
 		decoder := yaml.NewDecoder(strings.NewReader(ptrn))
 		decoder.KnownFields(true)
 		if err := decoder.Decode(pattern); err != nil && err != io.EOF {
-			return nil, fmt.Errorf("parsing as JSON or YAML failed: %v", err)
+			return Pattern{}, fmt.Errorf("parsing as JSON or YAML failed: %v", err)
 		}
 	} else {
 		pattern.Pattern = ptrn
 	}
 
-	if err := pattern.validate(); err != nil {
-		return nil, err
-	}
-	return pattern, nil
+	return pattern.compile()
 }
 
-func (p *pattern) validate() error {
+func (p pattern) compile() (Pattern, error) {
 	ptrnRe, err := regexp.Compile(p.Pattern)
 	if err != nil {
-		return fmt.Errorf("unable to compile source code pattern `%s`: %s", p.Pattern, err)
+		return Pattern{}, fmt.Errorf("unable to compile source code pattern `%s`: %s", p.Pattern, err)
 	}
 	re, err := syntax.Parse(p.Pattern, syntax.Perl)
 	if err != nil {
-		return fmt.Errorf("unable to parse source code pattern `%s`: %s", p.Pattern, err)
+		return Pattern{}, fmt.Errorf("unable to parse source code pattern `%s`: %s", p.Pattern, err)
 	}
 	msg := extractComment(re)
 	if msg != "" {
 		p.Msg = msg
 	}
-	p.re = ptrnRe
+	compiled := Pattern{Pattern: ptrnRe, Msg: p.Msg}
 
 	if p.Package != "" {
 		pkgRe, err := regexp.Compile(p.Package)
 		if err != nil {
-			return fmt.Errorf("unable to compile package pattern `%s`: %s", p.Package, err)
+			return Pattern{}, fmt.Errorf("unable to compile package pattern `%s`: %s", p.Package, err)
 		}
-		p.pkgRe = pkgRe
+		compiled.Package = pkgRe
 	}
 
-	return nil
+	return compiled, nil
 }
 
-func (p *pattern) matches(matchTexts []string) bool {
+func (p *Pattern) matches(matchTexts []string) bool {
 	for _, text := range matchTexts {
-		if p.re.MatchString(text) {
+		if p.Pattern.MatchString(text) {
 			return true
 		}
 	}
