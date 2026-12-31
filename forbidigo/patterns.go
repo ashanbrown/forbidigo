@@ -1,7 +1,6 @@
 package forbidigo
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"regexp"
@@ -39,46 +38,6 @@ type pattern struct {
 	// found.
 	Msg string `yaml:"msg,omitempty"`
 }
-
-// A yamlPattern pattern in a YAML string may be represented either by a string
-// (the traditional regular expression syntax) or a struct (for more complex
-// patterns).
-type yamlPattern Pattern
-
-func (p *yamlPattern) UnmarshalYAML(value *yaml.Node) error {
-	// Try struct first. It's unlikely that a regular expression string
-	// is valid YAML for a struct.
-	var ptrn pattern
-	if err := unmarshalStrict(&ptrn, value); err != nil && err != io.EOF {
-		errStr := err.Error()
-		// Didn't work, try plain string.
-		if err := unmarshalStrict(&ptrn.Pattern, value); err != nil && err != io.EOF {
-			return fmt.Errorf("pattern is neither a regular expression string (%s) nor a Pattern struct (%s)", err.Error(), errStr)
-		}
-	}
-	compiled, err := ptrn.compile()
-	if err != nil {
-		return err
-	}
-	*p = yamlPattern(compiled)
-	return nil
-}
-
-// unmarshalStrict implements missing yaml.UnmarshalStrict in gopkg.in/yaml.v3.
-// See https://github.com/go-yaml/yaml/issues/639.
-// Inspired by https://github.com/ffenix113/zigbee_home/pull/68
-func unmarshalStrict(to any, node *yaml.Node) error {
-	buf := &bytes.Buffer{}
-	if err := yaml.NewEncoder(buf).Encode(node); err != nil {
-		return err
-	}
-
-	decoder := yaml.NewDecoder(buf)
-	decoder.KnownFields(true)
-	return decoder.Decode(to)
-}
-
-var _ yaml.Unmarshaler = &yamlPattern{}
 
 // parse accepts a regular expression or, if the string starts with { or contains a line break, a
 // JSON or YAML representation of a Pattern.

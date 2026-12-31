@@ -1,12 +1,10 @@
 package forbidigo
 
 import (
-	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.yaml.in/yaml/v3"
 )
 
 func TestParseValidPatterns(t *testing.T) {
@@ -64,6 +62,12 @@ p: ^fmt\.Println$
 			expectedPattern: `^fmt\.Println$`,
 		},
 		{
+			name:            "YAML with trailing tab and package restriction",
+			ptrn:            "p: ^fmt\\.Println$\t\npkg: ^fmt$",
+			expectedPattern: `^fmt\.Println$`,
+			expectedPackage: `^fmt$`,
+		},
+		{
 			name: "simple YAML",
 			ptrn: `p: ^fmt\.Println$
 `,
@@ -88,74 +92,32 @@ p: ^fmt\.Println$
 	}
 }
 
-func TestParseInvalidPattern_ReturnsError(t *testing.T) {
-	_, err := parse(`fmt\`)
-	assert.NotNil(t, err)
-}
-
-func TestUnmarshalYAML(t *testing.T) {
+func TestParseInvalidPatterns(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		yaml            string
-		expectedErr     string
-		expectedComment string
-		expectedPattern string
+		name        string
+		ptrn        string
+		expectedErr string
 	}{
 		{
-			name: "string: simple expression, no comment",
-			yaml: `fmt\.Errorf`,
-		},
-		{
-			name:            "string: contains multiple subexpression, with comment",
-			yaml:            `(f)mt\.Errorf(# a comment)?`,
-			expectedComment: "a comment",
-		},
-		{
-			name:            "struct: simple expression, no comment",
-			yaml:            `p: fmt\.Errorf`,
-			expectedPattern: `fmt\.Errorf`,
-		},
-		{
-			name:            "match import with YAML",
-			yaml:            `p: ^fmt\.Println$	`,
-			expectedPattern: `^fmt\.Println$`,
-		},
-		{
 			name:        "string: invalid regexp",
-			yaml:        `fmt\`,
+			ptrn:        `fmt\`,
 			expectedErr: "unable to compile source code pattern `fmt\\`: error parsing regexp: trailing backslash at end of expression: ``",
 		},
 		{
 			name:        "struct: invalid regexp",
-			yaml:        `p: fmt\	`,
+			ptrn:        "p: fmt\\\t\n",
 			expectedErr: "unable to compile source code pattern `fmt\\`: error parsing regexp: trailing backslash at end of expression: ``",
 		},
 		{
 			name: "invalid struct",
-			yaml: `Foo: bar`,
-			expectedErr: `pattern is neither a regular expression string (yaml: unmarshal errors:
-  line 1: cannot unmarshal !!map into string) nor a Pattern struct (yaml: unmarshal errors:
-  line 1: field Foo not found in type forbidigo.pattern)`,
+			ptrn: "Foo: bar\n",
+			expectedErr: `parsing as JSON or YAML failed: yaml: unmarshal errors:
+  line 1: field Foo not found in type forbidigo.pattern`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var p yamlPattern
-			decoder := yaml.NewDecoder(bytes.NewReader([]byte(tc.yaml)))
-			decoder.KnownFields(true)
-			err := decoder.Decode(&p)
-			if tc.expectedErr == "" {
-				require.NoError(t, err)
-			} else {
-				require.Error(t, err)
-				require.Equal(t, tc.expectedErr, err.Error())
-				return
-			}
-			expectedPattern := tc.expectedPattern
-			if expectedPattern == "" {
-				expectedPattern = tc.yaml
-			}
-			assert.Equal(t, expectedPattern, p.Pattern.String(), "pattern")
-			assert.Equal(t, tc.expectedComment, p.Msg, "comment")
+			_, err := parse(tc.ptrn)
+			require.EqualError(t, err, tc.expectedErr)
 		})
 	}
 }
