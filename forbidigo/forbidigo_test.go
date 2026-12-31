@@ -297,3 +297,38 @@ func parseFile(t *testing.T, linter *Linter, expand bool, fileName, contents str
 	}
 	return issues
 }
+
+func TestNewLinterWithPatterns(t *testing.T) {
+	t.Run("matches a renamed import only in the specified package", func(t *testing.T) {
+		re := regexp.MustCompile(`^fmt\.Printf$`)
+		patterns := []Pattern{
+			{Pattern: re, Package: regexp.MustCompile(`^other$`)},
+			{Pattern: re, Package: regexp.MustCompile(`^fmt$`), Msg: "use a logger"},
+		}
+		linter, err := NewLinterWithPatterns(patterns, OptionAnalyzeTypes(true))
+		require.NoError(t, err)
+		assert.Same(t, &patterns[0], &linter.patterns[0])
+		expectIssues(t, linter, true, `package bar
+import renamed "fmt"
+func foo() { renamed.Printf("hello") }`, "use of `renamed.Printf` forbidden because \"use a logger\" at testing.go:3:14")
+	})
+
+	t.Run("uses the compiled expression without extracting comments", func(t *testing.T) {
+		linter, err := NewLinterWithPatterns([]Pattern{{Pattern: regexp.MustCompile(`^print(# legacy)?$`)}})
+		require.NoError(t, err)
+		expectIssues(t, linter, false, `package bar
+func foo() { print(1) }`, "use of `print` forbidden by pattern `^print(# legacy)?$` at testing.go:2:14")
+	})
+
+	t.Run("uses defaults for empty input", func(t *testing.T) {
+		linter, err := NewLinterWithPatterns(nil)
+		require.NoError(t, err)
+		expectIssues(t, linter, false, `package bar
+func foo() { print(1) }`, "use of `print` forbidden by pattern `"+DefaultPatterns()[0]+"` at testing.go:2:14")
+	})
+
+	t.Run("rejects a missing expression", func(t *testing.T) {
+		_, err := NewLinterWithPatterns([]Pattern{{}})
+		require.EqualError(t, err, "patterns[0].Pattern must not be nil")
+	})
+}

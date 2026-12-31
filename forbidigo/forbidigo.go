@@ -52,7 +52,7 @@ func toString(i UsedIssue) string {
 
 type Linter struct {
 	cfg      config
-	patterns []*pattern
+	patterns []Pattern
 }
 
 func DefaultPatterns() []string {
@@ -68,15 +68,7 @@ type config struct {
 }
 
 func NewLinter(patterns []string, options ...Option) (*Linter, error) {
-	cfg, err := newConfig(options...)
-	if err != nil {
-		return nil, fmt.Errorf("failed to process options: %w", err)
-	}
-
-	if len(patterns) == 0 {
-		patterns = DefaultPatterns()
-	}
-	compiledPatterns := make([]*pattern, 0, len(patterns))
+	compiledPatterns := make([]Pattern, 0, len(patterns))
 	for _, ptrn := range patterns {
 		p, err := parse(ptrn)
 		if err != nil {
@@ -84,10 +76,24 @@ func NewLinter(patterns []string, options ...Option) (*Linter, error) {
 		}
 		compiledPatterns = append(compiledPatterns, p)
 	}
-	return &Linter{
-		cfg:      cfg,
-		patterns: compiledPatterns,
-	}, nil
+	return NewLinterWithPatterns(compiledPatterns, options...)
+}
+
+func NewLinterWithPatterns(patterns []Pattern, options ...Option) (*Linter, error) {
+	if len(patterns) == 0 {
+		return NewLinter(DefaultPatterns(), options...)
+	}
+	cfg, err := newConfig(options...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to process options: %w", err)
+	}
+
+	for i, p := range patterns {
+		if p.Pattern == nil {
+			return nil, fmt.Errorf("patterns[%d].Pattern must not be nil", i)
+		}
+	}
+	return &Linter{cfg: cfg, patterns: patterns}, nil
 }
 
 type visitor struct {
@@ -234,13 +240,14 @@ func (v *visitor) Visit(node ast.Node) ast.Visitor {
 	srcText := v.textFor(node)
 	matchTexts, pkgText := v.expandMatchText(node, srcText)
 	v.runConfig.DebugLog("%s: match %v, package %q", v.runConfig.Fset.Position(node.Pos()), matchTexts, pkgText)
-	for _, p := range v.linter.patterns {
+	for i := range v.linter.patterns {
+		p := &v.linter.patterns[i]
 		if p.matches(matchTexts) &&
-			(p.Package == "" || p.pkgRe.MatchString(pkgText)) &&
+			(p.Package == nil || p.Package.MatchString(pkgText)) &&
 			!v.permit(node) {
 			v.issues = append(v.issues, UsedIssue{
 				identifier: srcText, // Always report the expression as it appears in the source code.
-				pattern:    p.re.String(),
+				pattern:    p.Pattern.String(),
 				pos:        node.Pos(),
 				position:   v.runConfig.Fset.Position(node.Pos()),
 				customMsg:  p.Msg,
